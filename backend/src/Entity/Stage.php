@@ -19,6 +19,10 @@ class Stage
     #[Assert\NotBlank]
     private string $entreprise = '';
 
+    #[ORM\Column(length: 150, nullable: true)]
+    #[Assert\Email]
+    private ?string $email = null;
+
     #[ORM\Column(length: 255)]
     #[Assert\NotBlank]
     private string $sujet = '';
@@ -70,6 +74,17 @@ class Stage
     public function setEntreprise(string $entreprise): static
     {
         $this->entreprise = $entreprise;
+        return $this;
+    }
+
+    public function getEmail(): ?string
+    {
+        return $this->email;
+    }
+
+    public function setEmail(?string $email): static
+    {
+        $this->email = $email;
         return $this;
     }
 

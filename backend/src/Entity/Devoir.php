@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Entity;
 
 use App\Repository\DevoirRepository;
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Validator\Constraints as Assert;
 
@@ -41,9 +43,14 @@ class Devoir
     #[ORM\JoinColumn(nullable: false)]
     private ?Cours $cours = null;
 
+    /** @var Collection<int, SoumissionDevoir> */
+    #[ORM\OneToMany(mappedBy: 'devoir', targetEntity: SoumissionDevoir::class)]
+    private Collection $soumissions;
+
     public function __construct()
     {
         $this->dateCreation = new \DateTimeImmutable();
+        $this->soumissions = new ArrayCollection();
     }
 
     public function getId(): ?int { return $this->id; }
@@ -63,9 +70,12 @@ class Devoir
     public function setBareme(float $bareme): static { $this->bareme = $bareme; return $this; }
 
     public function isPublie(): bool { return $this->publie; }
+    public function setPublie(bool $publie): static { $this->publie = $publie; return $this; }
 
     public function getCours(): ?Cours { return $this->cours; }
     public function setCours(?Cours $cours): static { $this->cours = $cours; return $this; }
+    /** @return Collection<int, SoumissionDevoir> */
+    public function getSoumissions(): Collection { return $this->soumissions; }
 
     public function publier(): void
     {

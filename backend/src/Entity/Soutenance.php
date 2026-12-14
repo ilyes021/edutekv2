@@ -25,6 +25,9 @@ class Soutenance
     #[Assert\Range(min: 0, max: 20)]
     private ?float $noteSur20 = null;
 
+    #[ORM\Column(type: 'text', nullable: true)]
+    private ?string $jury = null;
+
     // Inverse side of the OneToOne relationship.
     #[ORM\OneToOne(mappedBy: 'soutenance', targetEntity: Stage::class)]
     private ?Stage $stage = null;
@@ -47,6 +50,17 @@ class Soutenance
     public function getNoteSur20(): ?float
     {
         return $this->noteSur20;
+    }
+
+    public function getJury(): ?string
+    {
+        return $this->jury;
+    }
+
+    public function setJury(?string $jury): static
+    {
+        $this->jury = $jury;
+        return $this;
     }
 
     public function getStage(): ?Stage

@@ -30,7 +30,7 @@ class ApiTokenAuthenticator extends AbstractAuthenticator implements Authenticat
         $tokenStr = substr((string) $request->headers->get('Authorization'), 7);
         $apiToken = $this->em->getRepository(ApiToken::class)->findOneBy(['token' => $tokenStr]);
 
-        if (!$apiToken || !$apiToken->isValid()) {
+        if (!$apiToken || !$apiToken->isValid() || !$apiToken->getUtilisateur()->isActif()) {
             throw new CustomUserMessageAuthenticationException('Token invalide ou expiré.');
         }
 

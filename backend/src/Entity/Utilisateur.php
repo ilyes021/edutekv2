@@ -45,6 +45,9 @@ abstract class Utilisateur implements UserInterface, PasswordAuthenticatedUserIn
 
     #[ORM\Column]
     protected bool $actif = true;
+
+    #[ORM\Column(nullable: true)]
+    protected ?\DateTimeImmutable $deletedAt = null;
     /** @var Collection<int, Annonce> */
 #[ORM\OneToMany(mappedBy: 'auteur', targetEntity: Annonce::class)]
 protected Collection $annonces;
@@ -81,6 +84,8 @@ protected Collection $messagesRecus;
     public function getDateCreation(): \DateTimeImmutable { return $this->dateCreation; }
     public function isActif(): bool { return $this->actif; }
     public function setActif(bool $actif): static { $this->actif = $actif; return $this; }
+    public function getDeletedAt(): ?\DateTimeImmutable { return $this->deletedAt; }
+    public function setDeletedAt(?\DateTimeImmutable $deletedAt): static { $this->deletedAt = $deletedAt; return $this; }
 
     public function getUserIdentifier(): string { return $this->email; }
     public function eraseCredentials(): void {}

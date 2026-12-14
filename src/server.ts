@@ -44,9 +44,31 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+async function proxyApiRequest(request: Request): Promise<Response> {
+  const target = new URL(request.url);
+  const apiOrigin = new URL(process.env["API_URL"] ?? "http://127.0.0.1:8001");
+  target.protocol = apiOrigin.protocol;
+  target.host = apiOrigin.host;
+
+  try {
+    const forwardedRequest = new Request(target, request);
+    forwardedRequest.headers.delete("expect");
+    forwardedRequest.headers.delete("host");
+    return await fetch(forwardedRequest);
+  } catch (error) {
+    console.error("EduTek API proxy request failed", error);
+    return Response.json({ error: "Backend API unavailable." }, { status: 502 });
+  }
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/api" || pathname.startsWith("/api/")) {
+        return await proxyApiRequest(request);
+      }
+
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

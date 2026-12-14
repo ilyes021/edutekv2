@@ -16,6 +16,10 @@ class Enseignant extends Utilisateur
     #[ORM\Column(length: 100, nullable: true)]
     private ?string $specialite = null;
 
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?Filiere $filiere = null;
+
     #[ORM\Column(length: 50, nullable: true)]
     private ?string $grade = null;
 
@@ -59,6 +63,21 @@ private Collection $seances;
     public function setSpecialite(?string $specialite): static
     {
         $this->specialite = $specialite;
+        return $this;
+    }
+
+    public function getFiliere(): ?Filiere
+    {
+        return $this->filiere;
+    }
+
+    public function setFiliere(?Filiere $filiere): static
+    {
+        $this->filiere = $filiere;
+        if ($filiere !== null) {
+            $this->specialite = $filiere->getIntitule();
+        }
+
         return $this;
     }
 

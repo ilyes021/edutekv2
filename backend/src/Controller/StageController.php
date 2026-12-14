@@ -9,7 +9,6 @@ use App\Entity\RapportStage;
 use App\Entity\Soutenance;
 use App\Entity\Stage;
 use App\Entity\Utilisateur;
-use App\Enum\StatutRapport;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -33,7 +32,7 @@ class StageController extends AbstractController
         $stages = match (true) {
             $user instanceof Administrateur => $repo->findBy([], ['dateDebut' => 'DESC']),
             $user instanceof Etudiant       => $repo->findBy(['etudiant' => $user], ['dateDebut' => 'DESC']),
-            $user instanceof Enseignant     => $repo->findBy(['enseignantEncadrant' => $user], ['dateDebut' => 'DESC']),
+            $user instanceof Enseignant     => $repo->findBy(['enseignant' => $user], ['dateDebut' => 'DESC']),
             default                         => [],
         };
 
@@ -50,31 +49,54 @@ class StageController extends AbstractController
         }
 
         $data = json_decode($request->getContent(), true);
+        if (!is_array($data)) {
+            return $this->json(['error' => 'Corps JSON invalide.'], Response::HTTP_BAD_REQUEST);
+        }
 
         foreach (['entreprise', 'sujet', 'dateDebut', 'dateFin'] as $required) {
-            if (empty($data[$required])) {
+            if (!isset($data[$required]) || !is_string($data[$required]) || trim($data[$required]) === '') {
                 return $this->json(['error' => "Champ requis: {$required}"], Response::HTTP_BAD_REQUEST);
             }
         }
 
-        $stage = new Stage();
-        $stage->setEtudiant($user);
-        $stage->setEntreprise($data['entreprise']);
-        $stage->setSujet($data['sujet']);
-        $stage->setEmail($data['email'] ?? null);
+        $enseignantId = filter_var($data['enseignantEncadrantId'] ?? null, FILTER_VALIDATE_INT);
+        if ($enseignantId === false || $enseignantId === null || $enseignantId < 1) {
+            return $this->json(['error' => 'Un encadrant valide est requis.'], Response::HTTP_BAD_REQUEST);
+        }
+
+        $encadrant = $this->em->getRepository(Enseignant::class)->find($enseignantId);
+        if (!$encadrant) {
+            return $this->json(['error' => 'Encadrant introuvable.'], Response::HTTP_NOT_FOUND);
+        }
+
+        $email = $data['email'] ?? null;
+        if ($email !== null && (
+            !is_string($email)
+            || strlen($email) > 150
+            || ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false)
+        )) {
+            return $this->json(['error' => 'Adresse e-mail invalide.'], Response::HTTP_BAD_REQUEST);
+        }
 
         try {
-            $stage->setDateDebut(new \DateTime($data['dateDebut']));
-            $stage->setDateFin(new \DateTime($data['dateFin']));
+            $dateDebut = new \DateTimeImmutable($data['dateDebut']);
+            $dateFin = new \DateTimeImmutable($data['dateFin']);
         } catch (\Exception) {
             return $this->json(['error' => 'Format de date invalide. Utiliser: Y-m-d'], Response::HTTP_BAD_REQUEST);
         }
 
-        // Optionally assign encadrant
-        if (!empty($data['enseignantEncadrantId'])) {
-            $encadrant = $this->em->getRepository(Enseignant::class)->find($data['enseignantEncadrantId']);
-            if ($encadrant) $stage->setEnseignantEncadrant($encadrant);
+        if ($dateFin < $dateDebut) {
+            return $this->json(['error' => 'La date de fin doit être postérieure à la date de début.'], Response::HTTP_BAD_REQUEST);
         }
+
+        $stage = new Stage();
+        $stage->setEtudiant($user);
+        $stage->setEnseignant($encadrant);
+        $stage->setEntreprise(trim($data['entreprise']));
+        $stage->setEmail($email === '' ? null : $email);
+        $stage->setSujet(trim($data['sujet']));
+        $stage->setDateDebut($dateDebut);
+        $stage->setDateFin($dateFin);
 
         $this->em->persist($stage);
         $this->em->flush();
@@ -100,23 +122,25 @@ class StageController extends AbstractController
         }
 
         $data = json_decode($request->getContent(), true);
+        if (!is_array($data)) {
+            return $this->json(['error' => 'Corps JSON invalide.'], Response::HTTP_BAD_REQUEST);
+        }
 
-        if (empty($data['fichier'])) {
+        if (!isset($data['fichier']) || !is_string($data['fichier']) || trim($data['fichier']) === '') {
             return $this->json(['error' => 'Le chemin du fichier est requis.'], Response::HTTP_BAD_REQUEST);
         }
+        if (iconv_strlen($data['fichier'], 'UTF-8') > 255) {
+            return $this->json(['error' => 'Le chemin du fichier est trop long.'], Response::HTTP_BAD_REQUEST);
+        }
 
-        if ($stage->getRapport()) {
-            // Update existing
-            $rapport = $stage->getRapport();
-            $rapport->setFichier($data['fichier']);
-            $rapport->setStatut(StatutRapport::DEPOSE);
-            $rapport->setDateDepot(new \DateTime());
-        } else {
+        $rapport = $stage->getRapportStage();
+        if (!$rapport) {
             $rapport = new RapportStage();
-            $rapport->setStage($stage);
-            $rapport->setFichier($data['fichier']);
+            $stage->setRapportStage($rapport);
             $this->em->persist($rapport);
         }
+        $rapport->setFichier(trim($data['fichier']));
+        $rapport->soumettreRapport();
 
         $this->em->flush();
 
@@ -138,25 +162,42 @@ class StageController extends AbstractController
         }
 
         $data = json_decode($request->getContent(), true);
-
-        if (empty($data['date'])) {
-            return $this->json(['error' => 'La date de soutenance est requise.'], Response::HTTP_BAD_REQUEST);
+        if (!is_array($data)) {
+            return $this->json(['error' => 'Corps JSON invalide.'], Response::HTTP_BAD_REQUEST);
         }
 
-        $soutenance = $stage->getSoutenance() ?? new Soutenance();
-        $soutenance->setStage($stage);
+        if (!isset($data['date']) || !is_string($data['date']) || trim($data['date']) === '') {
+            return $this->json(['error' => 'La date de soutenance est requise.'], Response::HTTP_BAD_REQUEST);
+        }
+        if (!isset($data['salle']) || !is_string($data['salle']) || trim($data['salle']) === '') {
+            return $this->json(['error' => 'La salle de soutenance est requise.'], Response::HTTP_BAD_REQUEST);
+        }
+        if (isset($data['jury']) && !is_string($data['jury'])) {
+            return $this->json(['error' => 'Le jury doit être une chaîne de caractères.'], Response::HTTP_BAD_REQUEST);
+        }
 
         try {
-            $soutenance->setDate(new \DateTime($data['date']));
+            $date = new \DateTimeImmutable($data['date']);
         } catch (\Exception) {
             return $this->json(['error' => 'Format de date invalide.'], Response::HTTP_BAD_REQUEST);
         }
-
-        if (isset($data['salle']))     $soutenance->setSalle($data['salle']);
-        if (isset($data['noteSur20'])) $soutenance->setNoteSur20((string)$data['noteSur20']);
-        if (isset($data['jury']))      $soutenance->setJury($data['jury']);
-
-        if (!$stage->getSoutenance()) {
+        $soutenance = $stage->getSoutenance();
+        $isNew = $soutenance === null;
+        $soutenance ??= new Soutenance();
+        $soutenance->planifier($date, trim($data['salle']));
+        $soutenance->setJury($data['jury'] ?? null);
+        if (array_key_exists('noteSur20', $data) && $data['noteSur20'] !== null && $data['noteSur20'] !== '') {
+            if (!is_numeric($data['noteSur20'])) {
+                return $this->json(['error' => 'La note doit être un nombre entre 0 et 20.'], Response::HTTP_BAD_REQUEST);
+            }
+            try {
+                $soutenance->saisirNote((float) $data['noteSur20']);
+            } catch (\InvalidArgumentException $exception) {
+                return $this->json(['error' => $exception->getMessage()], Response::HTTP_BAD_REQUEST);
+            }
+        }
+        $stage->setSoutenance($soutenance);
+        if ($isNew) {
             $this->em->persist($soutenance);
         }
 
@@ -174,19 +215,19 @@ class StageController extends AbstractController
             'entreprise'          => $s->getEntreprise(),
             'email'               => $s->getEmail(),
             'sujet'               => $s->getSujet(),
-            'dateDebut'           => $s->getDateDebut()->format('Y-m-d'),
-            'dateFin'             => $s->getDateFin()->format('Y-m-d'),
+            'dateDebut'           => $s->getDateDebut()?->format('Y-m-d'),
+            'dateFin'             => $s->getDateFin()?->format('Y-m-d'),
             'etudiant'            => [
                 'id'     => $s->getEtudiant()->getId(),
                 'nom'    => $s->getEtudiant()->getNom(),
                 'prenom' => $s->getEtudiant()->getPrenom(),
             ],
-            'enseignantEncadrant' => $s->getEnseignantEncadrant() ? [
-                'id'     => $s->getEnseignantEncadrant()->getId(),
-                'nom'    => $s->getEnseignantEncadrant()->getNom(),
-                'prenom' => $s->getEnseignantEncadrant()->getPrenom(),
+            'enseignantEncadrant' => $s->getEnseignant() ? [
+                'id'     => $s->getEnseignant()->getId(),
+                'nom'    => $s->getEnseignant()->getNom(),
+                'prenom' => $s->getEnseignant()->getPrenom(),
             ] : null,
-            'rapport'             => $s->getRapport() ? $this->serializeRapport($s->getRapport()) : null,
+            'rapport'             => $s->getRapportStage() ? $this->serializeRapport($s->getRapportStage()) : null,
             'soutenance'          => $s->getSoutenance() ? $this->serializeSoutenance($s->getSoutenance()) : null,
         ];
     }
@@ -206,7 +247,7 @@ class StageController extends AbstractController
     {
         return [
             'id'        => $s->getId(),
-            'date'      => $s->getDate()->format('Y-m-d H:i'),
+            'date'      => $s->getDate()?->format('Y-m-d H:i'),
             'salle'     => $s->getSalle(),
             'noteSur20' => $s->getNoteSur20(),
             'jury'      => $s->getJury(),

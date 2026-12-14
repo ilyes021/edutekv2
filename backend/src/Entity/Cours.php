@@ -73,6 +73,17 @@ private Collection $quizzes;
     public function isPublie(): bool { return $this->publie; }
     public function isArchive(): bool { return $this->archive; }
 
+    public function setPublie(bool $publie): static
+    {
+        if ($this->archive && $publie) {
+            throw new \LogicException('Un cours archivé ne peut pas être publié.');
+        }
+
+        $this->publie = $publie;
+
+        return $this;
+    }
+
     public function getMatiere(): ?Matiere { return $this->matiere; }
     public function setMatiere(?Matiere $matiere): static { $this->matiere = $matiere; return $this; }
 
@@ -101,6 +112,11 @@ private Collection $quizzes;
             throw new \LogicException('Un cours archivé ne peut pas être publié.');
         }
         $this->publie = true;
+    }
+
+    public function depublier(): void
+    {
+        $this->publie = false;
     }
 
     public function archiver(): void

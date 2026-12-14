@@ -1,7 +1,7 @@
-import type { Role } from '@/features/edutek/domain';
+import type { Role } from "@/features/edutek/domain";
 
-const TOKEN_KEY = 'edutek-token';
-const BASE = import.meta.env.VITE_API_URL ?? '';
+const TOKEN_KEY = "edutek-token";
+const BASE = import.meta.env["VITE_API_URL"] ?? "";
 
 export type ApiUser = {
   id: number;
@@ -10,12 +10,16 @@ export type ApiUser = {
   email: string;
   role: string;
   actif: boolean;
+  groupe?: string;
   numeroInscription?: string;
   classe?: string | null;
   matricule?: string;
   specialite?: string | null;
   grade?: string | null;
   niveauAcces?: string;
+  supprime?: boolean;
+  classeId?: number | null;
+  filiereId?: number | null;
 };
 
 export class ApiError extends Error {
@@ -45,10 +49,11 @@ export function setToken(token: string | null) {
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
-  if (init.body) headers.set('Content-Type', 'application/json');
+  headers.set("Accept", "application/json");
+  if (init.body && !(init.body instanceof FormData))
+    headers.set("Content-Type", "application/json");
   const token = getToken();
-  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
   const data = await res.json().catch(() => null);
@@ -58,15 +63,37 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+export async function downloadApiFile(path: string, fallbackName: string): Promise<void> {
+  const headers = new Headers({ Accept: "application/octet-stream" });
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const response = await fetch(`${BASE}${path}`, { headers });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new ApiError(data?.error ?? `Erreur ${response.status}`, response.status);
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fallbackName;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 export function roleFromApi(role: string): Role {
-  if (role === 'ROLE_ADMIN') return 'admin';
-  if (role === 'ROLE_ENSEIGNANT') return 'enseignant';
-  return 'etudiant';
+  if (role === "ROLE_ADMIN") return "admin";
+  if (role === "ROLE_ENSEIGNANT") return "enseignant";
+  return "etudiant";
 }
 
 export async function login(email: string, password: string): Promise<ApiUser> {
-  const r = await api<{ token: string; user: ApiUser }>('/api/login', {
-    method: 'POST',
+  if (getToken()) await logout();
+
+  const r = await api<{ token: string; user: ApiUser }>("/api/login", {
+    method: "POST",
     body: JSON.stringify({ email, password }),
   });
   setToken(r.token);
@@ -75,7 +102,7 @@ export async function login(email: string, password: string): Promise<ApiUser> {
 
 export async function logout(): Promise<void> {
   try {
-    await api('/api/logout', { method: 'POST' });
+    await api("/api/logout", { method: "POST" });
   } catch {
     /* token deja invalide */
   }

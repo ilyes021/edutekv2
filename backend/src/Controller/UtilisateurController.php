@@ -6,6 +6,7 @@ use App\Entity\Administrateur;
 use App\Entity\Classe;
 use App\Entity\Enseignant;
 use App\Entity\Etudiant;
+use App\Entity\Filiere;
 use App\Entity\Utilisateur;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -73,22 +74,35 @@ class UtilisateurController extends AbstractController
                 $new->setNumeroInscription(
                     $d['numeroInscription'] ?? $this->generer('ETU', Etudiant::class, 'numeroInscription')
                 );
-                if (!empty($d['classe'])) {
+                if (isset($d['classeId'])) {
+                    $classeId = filter_var($d['classeId'], FILTER_VALIDATE_INT);
+                    $classe = $classeId === false ? null : $this->em->getRepository(Classe::class)->find($classeId);
+                    if ($classe) {
+                        $new->setClasse($classe);
+                    } else {
+                        return $this->json(['error' => 'Classe introuvable.'], Response::HTTP_BAD_REQUEST);
+                    }
+                } elseif (!empty($d['classe'])) {
                     $classe = $this->em->getRepository(Classe::class)->findOneBy(['nom' => $d['classe']]);
                     if ($classe) {
                         $new->setClasse($classe);
                     } else {
                         $warning = 'Compte créé sans classe : « ' . $d['classe'] . ' » est introuvable en base.';
                     }
+                } else {
+                    return $this->json(['error' => 'Une classe doit être affectée à l’étudiant.'], Response::HTTP_BAD_REQUEST);
                 }
                 break;
 
             case 'enseignant':
                 $new = new Enseignant();
                 $new->setMatricule($d['matricule'] ?? $this->generer('ENS', Enseignant::class, 'matricule'));
-                if (!empty($d['specialite'])) {
-                    $new->setSpecialite($d['specialite']);
+                $filiereId = filter_var($d['filiereId'] ?? null, FILTER_VALIDATE_INT);
+                $filiere = $filiereId === false ? null : $this->em->getRepository(Filiere::class)->find($filiereId);
+                if (!$filiere) {
+                    return $this->json(['error' => 'Une filière doit être affectée à l’enseignant.'], Response::HTTP_BAD_REQUEST);
                 }
+                $new->setFiliere($filiere);
                 if (!empty($d['grade'])) {
                     $new->setGrade($d['grade']);
                 }
@@ -119,7 +133,7 @@ class UtilisateurController extends AbstractController
         );
     }
 
-    // PATCH /api/utilisateurs/{id}  (activer / désactiver)
+    // PATCH /api/utilisateurs/{id}  (modifier les informations et l’accès)
     #[Route('/{id}', name: 'users_update', methods: ['PATCH'])]
     public function update(string $id, #[CurrentUser] Utilisateur $user, Request $request): JsonResponse
     {
@@ -134,17 +148,87 @@ class UtilisateurController extends AbstractController
 
         $d = json_decode($request->getContent(), true);
         if (!is_array($d)) {
-            $d = [];
+            return $this->json(['error' => 'Corps JSON invalide.'], Response::HTTP_BAD_REQUEST);
         }
 
+        foreach (['nom', 'prenom'] as $field) {
+            if (array_key_exists($field, $d)) {
+                if (!is_string($d[$field]) || trim($d[$field]) === '' || mb_strlen(trim($d[$field])) > 100) {
+                    return $this->json(['error' => 'Nom ou prénom invalide.'], Response::HTTP_BAD_REQUEST);
+                }
+                $field === 'nom' ? $cible->setNom(trim($d[$field])) : $cible->setPrenom(trim($d[$field]));
+            }
+        }
+        if (array_key_exists('email', $d)) {
+            if (!is_string($d['email']) || !filter_var($d['email'], FILTER_VALIDATE_EMAIL)) {
+                return $this->json(['error' => 'Adresse e-mail invalide.'], Response::HTTP_BAD_REQUEST);
+            }
+            $existing = $this->em->getRepository(Utilisateur::class)->findOneBy(['email' => strtolower(trim($d['email']))]);
+            if ($existing && $existing->getId() !== $cible->getId()) {
+                return $this->json(['error' => 'Cette adresse e-mail est déjà utilisée.'], Response::HTTP_CONFLICT);
+            }
+            $cible->setEmail(strtolower(trim($d['email'])));
+        }
+
+        if (array_key_exists('classeId', $d)) {
+            if (!$cible instanceof Etudiant) {
+                return $this->json(['error' => 'Seul un étudiant peut être affecté à une classe.'], Response::HTTP_BAD_REQUEST);
+            }
+            $classeId = filter_var($d['classeId'], FILTER_VALIDATE_INT);
+            $classe = $classeId === false ? null : $this->em->getRepository(Classe::class)->find($classeId);
+            if (!$classe) {
+                return $this->json(['error' => 'Classe introuvable.'], Response::HTTP_BAD_REQUEST);
+            }
+            $cible->setClasse($classe);
+        }
+        if (array_key_exists('filiereId', $d)) {
+            if (!$cible instanceof Enseignant) {
+                return $this->json(['error' => 'Seul un enseignant peut être affecté à une filière.'], Response::HTTP_BAD_REQUEST);
+            }
+            $filiereId = filter_var($d['filiereId'], FILTER_VALIDATE_INT);
+            $filiere = $filiereId === false ? null : $this->em->getRepository(Filiere::class)->find($filiereId);
+            if (!$filiere) {
+                return $this->json(['error' => 'Filière introuvable.'], Response::HTTP_BAD_REQUEST);
+            }
+            $cible->setFiliere($filiere);
+        }
         if (array_key_exists('actif', $d)) {
+            if (!is_bool($d['actif'])) {
+                return $this->json(['error' => 'Le statut actif doit être un booléen.'], Response::HTTP_BAD_REQUEST);
+            }
             if ($cible->getId() === $user->getId() && !$d['actif']) {
                 return $this->json(['error' => 'Vous ne pouvez pas désactiver votre propre compte.'], Response::HTTP_BAD_REQUEST);
             }
             $cible->setActif((bool) $d['actif']);
+            if ($d['actif']) {
+                $cible->setDeletedAt(null);
+            }
         }
 
         $this->em->flush();
+
+        return $this->json(['utilisateur' => $this->serialize($cible)]);
+    }
+
+    #[Route('/{id}', name: 'users_delete', methods: ['DELETE'])]
+    public function delete(string $id, #[CurrentUser] Utilisateur $user): JsonResponse
+    {
+        if (!$user instanceof Administrateur) {
+            return $this->forbidden();
+        }
+
+        $cible = $this->em->getRepository(Utilisateur::class)->find($id);
+        if (!$cible) {
+            return $this->json(['error' => 'Utilisateur introuvable.'], Response::HTTP_NOT_FOUND);
+        }
+        if ($cible->getId() === $user->getId()) {
+            return $this->json(['error' => 'Vous ne pouvez pas supprimer votre propre compte.'], Response::HTTP_BAD_REQUEST);
+        }
+        if ($cible->getDeletedAt() === null) {
+            $cible->setActif(false);
+            $cible->setDeletedAt(new \DateTimeImmutable());
+            $this->em->flush();
+        }
 
         return $this->json(['utilisateur' => $this->serialize($cible)]);
     }
@@ -169,7 +253,7 @@ class UtilisateurController extends AbstractController
         if ($u instanceof Etudiant) {
             $groupe = $u->getClasse()?->getNom() ?? '';
         } elseif ($u instanceof Enseignant) {
-            $groupe = $u->getSpecialite() ?? '';
+            $groupe = $u->getFiliere()?->getIntitule() ?? $u->getSpecialite() ?? '';
         } elseif ($u instanceof Administrateur) {
             $groupe = 'Administration';
         }
@@ -182,6 +266,9 @@ class UtilisateurController extends AbstractController
             'role'   => $u->getRoles()[0],
             'actif'  => $u->isActif(),
             'groupe' => $groupe,
+            'supprime' => $u->getDeletedAt() !== null,
+            'classeId' => $u instanceof Etudiant ? $u->getClasse()?->getId() : null,
+            'filiereId' => $u instanceof Enseignant ? $u->getFiliere()?->getId() : null,
         ];
     }
 }
