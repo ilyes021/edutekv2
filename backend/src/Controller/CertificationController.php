@@ -88,7 +88,12 @@ class CertificationController extends AbstractController
             if (!$statut) {
                 return $this->json(['error' => 'Statut invalide.'], Response::HTTP_BAD_REQUEST);
             }
-            $demande->setStatut($statut);
+            match ($statut) {
+                StatutDemande::EN_COURS => $demande->mettreEnCours(),
+                StatutDemande::VALIDEE => $demande->valider(),
+                StatutDemande::REFUSEE => $demande->refuser(),
+                default => null,
+            };
         }
 
         if (isset($data['processus']))  $demande->setProcessus($data['processus']);
@@ -96,7 +101,7 @@ class CertificationController extends AbstractController
 
         if (isset($data['dateExamen'])) {
             try {
-                $demande->setDateExamen(new \DateTime($data['dateExamen']));
+                $demande->setDateExamen(new \DateTimeImmutable($data['dateExamen']));
             } catch (\Exception) {
                 return $this->json(['error' => 'Format dateExamen invalide. Utiliser: Y-m-d H:i'], Response::HTTP_BAD_REQUEST);
             }

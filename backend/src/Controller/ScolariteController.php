@@ -126,9 +126,13 @@ class ScolariteController extends AbstractController
             ], Response::HTTP_BAD_REQUEST);
         }
 
-        $demande->setStatut($statut);
+        match ($statut) {
+            StatutDemande::EN_COURS => $demande->mettreEnCours(),
+            StatutDemande::VALIDEE => $demande->valider(),
+            StatutDemande::REFUSEE => $demande->refuser(),
+            default => $demande->soumettre(),
+        };
         $demande->setReponseScolarite($data['reponse'] ?? null);
-        $demande->setDateTraitement(new \DateTime());
 
         $this->em->flush();
 

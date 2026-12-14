@@ -87,7 +87,7 @@ class EvaluationController extends AbstractController
                                 'id'        => $s->getId(),
                                 'fichier'   => $s->getFichier(),
                                 'dateDepot' => $s->getDateDepot()->format('Y-m-d H:i'),
-                                'estRetard' => $s->isEstRetard(),
+                                'estRetard' => $s->isEnRetard(),
                                 'note'      => $s->getNote(),
                             ];
                             break;
