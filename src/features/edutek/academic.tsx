@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Plus,
   Download,
@@ -6,17 +6,44 @@ import {
   Users,
   ChevronLeft,
   ChevronRight,
-  CalendarDays,
   Paperclip,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageTitle, Field, Select, Status, Table, ModalForm, Empty } from "./ui";
 import { useEduTek, sessions } from "./store";
-import { weightedAverage, type Role, type AttendanceStatus } from "./domain";
+import { weightedAverage, type Role } from "./domain";
 import { downloadReport, downloadCsv } from "./export";
 import { toast } from "sonner";
 import { assignStudentToClass, createClass } from "@/lib/classes-api";
+import {
+  computePresenceStats,
+  fetchPresences,
+  justifyPresence,
+  presenceStatusLabel,
+  savePresence,
+  type PresenceStatus,
+  type StudentPresence,
+} from "@/lib/presences-api";
+
+const STATUS_ORDER: PresenceStatus[] = ["PRESENT", "ABSENT", "RETARD", "JUSTIFIE"];
+
+function formatDate(value: string) {
+  const d = new Date(`${value}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString("fr-FR");
+}
+
+function seanceLabel(s: { matiere: string; jour: string; heure?: string | null }) {
+  return `${s.matiere}${s.heure ? ` · ${s.heure}` : ""}${s.jour ? ` (${s.jour.toLowerCase()})` : ""}`;
+}
+
+function statusToneProps(status: PresenceStatus) {
+  if (status === "PRESENT") return { tone: "accent" as const };
+  if (status === "ABSENT") return { tone: "destructive" as const };
+  if (status === "JUSTIFIE") return { tone: "primary" as const };
+  return {};
+}
+
 export function Classes({ role }: { role: Role }) {
   const s = useEduTek();
   const [selectedId, setSelectedId] = useState("");
@@ -31,6 +58,7 @@ export function Classes({ role }: { role: Role }) {
   const [saving, setSaving] = useState(false);
   const selected = s.classes.find((item) => String(item.id) === selectedId) ?? s.classes[0];
   const students = selected?.students ?? [];
+
   async function saveClass(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setSaving(true);
@@ -55,6 +83,7 @@ export function Classes({ role }: { role: Role }) {
       setSaving(false);
     }
   }
+
   async function saveStudent(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!selected || !studentId) return;
@@ -78,6 +107,7 @@ export function Classes({ role }: { role: Role }) {
       setSaving(false);
     }
   }
+
   return (
     <>
       <PageTitle
@@ -246,29 +276,173 @@ export function Classes({ role }: { role: Role }) {
     </>
   );
 }
+
 export function Attendance({ role }: { role: Role }) {
   const s = useEduTek();
+
   const [tab, setTab] = useState("Feuille de présence");
-  const [date, setDate] = useState("2026-10-07");
-  const [group, setGroup] = useState(s.organisations.classes[0] ?? "");
-  const [session, setSession] = useState("Algorithmique · 09:00");
-  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState("");
+  const [classId, setClassId] = useState("");
+  const [seanceId, setSeanceId] = useState("");
+  const [values, setValues] = useState<Record<string, PresenceStatus>>({});
+  const [saving, setSaving] = useState(false);
+
+  const [target, setTarget] = useState<StudentPresence | null>(null);
   const [reason, setReason] = useState("");
   const [file, setFile] = useState("");
-  const [justified, setJustified] = useState(false);
-  const students = s.people.filter((p) => p.role === "etudiant" && p.group === group);
-  if (role === "etudiant")
+  const [justifying, setJustifying] = useState(false);
+
+  const seances = s.seances ?? [];
+  const sheets = s.attendanceSheets ?? [];
+  const studentPresences = s.presences ?? [];
+
+  // Classes qui ont au moins une séance.
+  const classOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    seances.forEach((x) => {
+      if (x.classeId != null) {
+        map.set(String(x.classeId), x.classe ?? `Classe ${x.classeId}`);
+      }
+    });
+    return Array.from(map, ([id, name]) => ({ id, name }));
+  }, [seances]);
+
+  const classSeances = useMemo(
+    () => seances.filter((x) => String(x.classeId ?? "") === classId),
+    [seances, classId],
+  );
+
+  const students = useMemo(
+    () => (s.classes ?? []).find((c) => String(c.id) === classId)?.students ?? [],
+    [s.classes, classId],
+  );
+
+  const existing = useMemo(
+    () => sheets.find((f) => String(f.seance.id) === seanceId && f.date === date) ?? null,
+    [sheets, seanceId, date],
+  );
+
+  // Date du jour (côté client uniquement, évite un écart d'hydratation).
+  useEffect(() => {
+    if (!date) setDate(new Date().toISOString().slice(0, 10));
+  }, [date]);
+
+  // Classe par défaut.
+  useEffect(() => {
+    if (!classOptions.length) return;
+    if (!classOptions.some((c) => c.id === classId)) setClassId(classOptions[0].id);
+  }, [classOptions, classId]);
+
+  // Séance par défaut pour la classe choisie.
+  useEffect(() => {
+    if (!classSeances.length) {
+      if (seanceId) setSeanceId("");
+      return;
+    }
+    if (!classSeances.some((x) => String(x.id) === seanceId)) {
+      setSeanceId(String(classSeances[0].id));
+    }
+  }, [classSeances, seanceId]);
+
+  // Pré-remplit la feuille : fiche existante, sinon tout le monde « Présent ».
+  // Dépendances volontairement limitées pour ne pas écraser les choix en cours à chaque actualisation.
+  useEffect(() => {
+    const next: Record<string, PresenceStatus> = {};
+    students.forEach((p) => {
+      const line = existing?.lignes.find((l) => String(l.etudiant?.id) === String(p.id));
+      next[p.id] = line?.statut ?? "PRESENT";
+    });
+    setValues(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seanceId, date, classId, students.length, existing?.id]);
+
+  async function saveSheet() {
+    if (!seanceId || !date || !students.length || saving) return;
+    setSaving(true);
+    try {
+      const response = await savePresence({
+        seanceId,
+        date,
+        lignes: students.map((p) => ({
+          etudiantId: p.id,
+          statut: values[p.id] ?? "PRESENT",
+          motif:
+            existing?.lignes.find((l) => String(l.etudiant?.id) === String(p.id))?.motif ??
+            null,
+        })),
+      });
+
+      s.setAttendanceSheets((prev) => [
+        response.fiche,
+        ...prev.filter((f) => String(f.id) !== String(response.fiche.id)),
+      ]);
+
+      if (response.errors?.length) toast.error(response.errors.join(" · "));
+      toast.success("Feuille de présence enregistrée");
+      setTab("Historique");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Impossible d’enregistrer l’appel");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submitJustification(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!target || justifying) return;
+    setJustifying(true);
+    try {
+      const motif = file ? `${reason.trim()} (pièce : ${file})` : reason.trim();
+      const updated = await justifyPresence(target.id, motif);
+      s.setPresences((prev) =>
+        prev.map((p) =>
+          String(p.id) === String(updated.id)
+            ? { ...p, statut: updated.statut, motif: updated.motif }
+            : p,
+        ),
+      );
+      setTarget(null);
+      setReason("");
+      setFile("");
+      toast.success("Justificatif déposé");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Impossible d’envoyer le justificatif");
+    } finally {
+      setJustifying(false);
+    }
+  }
+
+  async function reload() {
+    try {
+      const { fiches, presences } = await fetchPresences();
+      if (role === "etudiant") s.setPresences(presences);
+      else s.setAttendanceSheets(fiches);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Actualisation impossible");
+    }
+  }
+
+  // ── Vue étudiant ──────────────────────────────────────────────────────────
+  if (role === "etudiant") {
+    const stats = computePresenceStats(studentPresences);
+    const sorted = [...studentPresences].sort((a, b) => b.date.localeCompare(a.date));
+
     return (
       <>
         <PageTitle
           title="Mes présences"
           subtitle="Votre historique de présence et vos justificatifs."
+          action={
+            <Button variant="outline" onClick={reload}>
+              Actualiser
+            </Button>
+          }
         />
         <div className="mb-7 grid gap-5 sm:grid-cols-3">
           {[
-            ["Taux de présence", "92 %"],
-            ["Absences", "2"],
-            ["Retards", "1"],
+            ["Taux de présence", stats.total ? `${stats.rate} %` : "—"],
+            ["Absences", String(stats.absences)],
+            ["Retards", String(stats.late)],
           ].map(([l, v]) => (
             <div key={l} className="border-b py-5">
               <p className="text-sm text-muted-foreground">{l}</p>
@@ -276,57 +450,45 @@ export function Attendance({ role }: { role: Role }) {
             </div>
           ))}
         </div>
+
         <Table headers={["Date", "Séance", "Statut", "Justificatif"]}>
-          <tr>
-            <td>07/10/2026</td>
-            <td>Algorithmique · 09:00</td>
-            <td>
-              <Status tone="accent">Présent</Status>
-            </td>
-            <td>—</td>
-          </tr>
-          <tr>
-            <td>05/10/2026</td>
-            <td>Bases de données · 11:00</td>
-            <td>
-              <Status tone={justified ? "primary" : "destructive"}>
-                {justified ? "Justifié" : "Absent"}
-              </Status>
-            </td>
-            <td>
-              {justified ? (
-                <span className="text-xs text-muted-foreground">
-                  {file} · {reason}
-                </span>
-              ) : (
-                <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-                  <Paperclip />
-                  Justifier
-                </Button>
-              )}
-            </td>
-          </tr>
-          <tr>
-            <td>01/10/2026</td>
-            <td>Développement web · 09:00</td>
-            <td>
-              <Status>Retard</Status>
-            </td>
-            <td>—</td>
-          </tr>
+          {sorted.map((p) => (
+            <tr key={String(p.id)}>
+              <td>{formatDate(p.date)}</td>
+              <td>
+                {seanceLabel(p.seance)}
+                {p.seance.salle ? ` · Salle ${p.seance.salle}` : ""}
+              </td>
+              <td>
+                <Status {...statusToneProps(p.statut)}>{presenceStatusLabel(p.statut)}</Status>
+              </td>
+              <td>
+                {p.statut === "ABSENT" ? (
+                  <Button variant="outline" size="sm" onClick={() => setTarget(p)}>
+                    <Paperclip />
+                    Justifier
+                  </Button>
+                ) : p.motif ? (
+                  <span className="text-xs text-muted-foreground">{p.motif}</span>
+                ) : (
+                  "—"
+                )}
+              </td>
+            </tr>
+          ))}
         </Table>
+        {!sorted.length && <Empty text="Aucune présence enregistrée pour le moment." />}
+
         <ModalForm
           title="Justifier mon absence"
-          open={open}
-          onClose={() => setOpen(false)}
-          onSubmit={(e) => {
-            e.preventDefault();
-            setJustified(true);
-            setOpen(false);
-            s.setAttendance((p) => ({ ...p, s1: "Justifié" }));
-            toast.success("Justificatif déposé");
-          }}
+          open={!!target}
+          onClose={() => setTarget(null)}
+          submit={justifying ? "Envoi…" : "Envoyer"}
+          onSubmit={submitJustification}
         >
+          <p className="text-sm text-muted-foreground">
+            {target ? `${formatDate(target.date)} · ${seanceLabel(target.seance)}` : ""}
+          </p>
           <Field label="Motif">
             <textarea
               required
@@ -335,9 +497,8 @@ export function Attendance({ role }: { role: Role }) {
               className="min-h-24 rounded-md border bg-card p-3"
             />
           </Field>
-          <Field label="Justificatif">
+          <Field label="Pièce jointe (nom du fichier conservé dans le motif)">
             <Input
-              required
               type="file"
               accept=".pdf,.jpg,.png"
               onChange={(e) => setFile(e.target.files?.[0]?.name ?? "")}
@@ -346,6 +507,11 @@ export function Attendance({ role }: { role: Role }) {
         </ModalForm>
       </>
     );
+  }
+
+  // ── Vue enseignant / administrateur ───────────────────────────────────────
+  const currentSeance = seances.find((x) => String(x.id) === seanceId);
+
   return (
     <>
       <PageTitle
@@ -354,10 +520,17 @@ export function Attendance({ role }: { role: Role }) {
         action={
           <Button
             variant="outline"
+            disabled={!students.length}
             onClick={() =>
               downloadCsv("presences", [
-                ["Date", "Séance", "Étudiant", "Statut"],
-                ...students.map((p) => [date, session, p.name, s.attendance[p.id] ?? "Présent"]),
+                ["Date", "Séance", "Classe", "Étudiant", "Statut"],
+                ...students.map((p) => [
+                  date,
+                  currentSeance ? seanceLabel(currentSeance) : "",
+                  currentSeance?.classe ?? "",
+                  p.name,
+                  presenceStatusLabel(values[p.id] ?? "PRESENT"),
+                ]),
               ])
             }
           >
@@ -366,6 +539,7 @@ export function Attendance({ role }: { role: Role }) {
           </Button>
         }
       />
+
       <div className="mb-6 flex border-b">
         {["Feuille de présence", "Historique"].map((v) => (
           <Button
@@ -378,24 +552,29 @@ export function Attendance({ role }: { role: Role }) {
           </Button>
         ))}
       </div>
+
       {tab === "Historique" ? (
         <>
-          <Table headers={["Date", "Séance", "Présents", "Absents"]}>
-            {s.attendanceHistory.map((h, i) => (
-              <tr key={i}>
-                <td>{h.date}</td>
-                <td>{h.session}</td>
-                <td>{Object.values(h.values).filter((v) => v === "Présent").length}</td>
-                <td>{Object.values(h.values).filter((v) => v === "Absent").length}</td>
+          <Table headers={["Date", "Séance", "Classe", "Présents", "Absents", "Retards"]}>
+            {sheets.map((f) => (
+              <tr key={String(f.id)}>
+                <td>{formatDate(f.date)}</td>
+                <td>{seanceLabel(f.seance)}</td>
+                <td>{f.seance.classe ?? "—"}</td>
+                <td>{f.lignes.filter((l) => l.statut === "PRESENT").length}</td>
+                <td>{f.lignes.filter((l) => l.statut === "ABSENT").length}</td>
+                <td>{f.lignes.filter((l) => l.statut === "RETARD").length}</td>
               </tr>
             ))}
           </Table>
-          {!s.attendanceHistory.length && (
-            <Empty text="Aucune feuille enregistrée pour le moment." />
-          )}
+          {!sheets.length && <Empty text="Aucune feuille enregistrée pour le moment." />}
         </>
+      ) : role === "admin" ? (
+        <Empty text="L’appel est réservé aux enseignants. Consultez l’onglet Historique." />
       ) : (
         <>
+          {!seances.length && <Empty text="Aucune séance n’est planifiée pour votre compte." />}
+
           <div className="mb-6 flex flex-wrap gap-3">
             <Input
               aria-label="Date de la séance"
@@ -404,73 +583,75 @@ export function Attendance({ role }: { role: Role }) {
               onChange={(e) => setDate(e.target.value)}
               className="w-auto"
             />
-            <Select
-              label="Classe"
-              value={group}
-              onChange={setGroup}
-              options={s.organisations.classes}
-            />
-            <Select
-              label="Séance"
-              value={session}
-              onChange={setSession}
-              options={[
-                "Algorithmique · 09:00",
-                "Bases de données · 11:00",
-                "Développement web · 14:30",
-              ]}
-            />
+            <select
+              aria-label="Classe"
+              className="h-10 rounded-md border bg-card px-3"
+              value={classId}
+              onChange={(e) => setClassId(e.target.value)}
+            >
+              {classOptions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Séance"
+              className="h-10 rounded-md border bg-card px-3"
+              value={seanceId}
+              onChange={(e) => setSeanceId(e.target.value)}
+            >
+              {classSeances.map((x) => (
+                <option key={String(x.id)} value={String(x.id)}>
+                  {seanceLabel(x)}
+                </option>
+              ))}
+            </select>
           </div>
+
+          {existing && (
+            <p className="mb-3 text-sm text-muted-foreground">
+              Une feuille existe déjà pour cette séance et cette date : elle sera mise à jour.
+            </p>
+          )}
+
           <div className="mb-4 flex justify-end">
             <Button
               variant="outline"
+              disabled={!students.length}
               onClick={() =>
-                s.setAttendance((p) => ({
-                  ...p,
-                  ...Object.fromEntries(students.map((p) => [p.id, "Présent" as const])),
-                }))
+                setValues(Object.fromEntries(students.map((p) => [p.id, "PRESENT" as const])))
               }
             >
               <Check />
               Tous présents
             </Button>
           </div>
+
           <Table headers={["Étudiant", "Présent", "Absent", "Retard", "Justifié"]}>
             {students.map((p) => (
               <tr key={p.id}>
                 <td className="font-semibold">{p.name}</td>
-                {(["Présent", "Absent", "Retard", "Justifié"] as AttendanceStatus[]).map((v) => (
+                {STATUS_ORDER.map((v) => (
                   <td key={v}>
                     <input
                       type="radio"
-                      aria-label={`${p.name} ${v}`}
-                      checked={(s.attendance[p.id] ?? "Présent") === v}
-                      onChange={() => s.setAttendance((n) => ({ ...n, [p.id]: v }))}
+                      name={`presence-${p.id}`}
+                      aria-label={`${p.name} ${presenceStatusLabel(v)}`}
+                      checked={(values[p.id] ?? "PRESENT") === v}
+                      onChange={() => setValues((n) => ({ ...n, [p.id]: v }))}
                     />
                   </td>
                 ))}
               </tr>
             ))}
           </Table>
+          {!students.length && <Empty text="Aucun étudiant inscrit dans cette classe." />}
+
           <div className="mt-6 flex justify-end">
-            <Button
-              onClick={() => {
-                s.setAttendanceHistory((p) => [
-                  ...p,
-                  {
-                    date,
-                    session,
-                    values: Object.fromEntries(
-                      students.map((p) => [p.id, s.attendance[p.id] ?? "Présent"]),
-                    ),
-                  },
-                ]);
-                toast.success("Feuille de présence enregistrée");
-                setTab("Historique");
-              }}
-            >
+            <Button disabled={saving || !seanceId || !students.length} onClick={saveSheet}>
               <Check />
-              Enregistrer l’appel
+              {saving ? "Enregistrement…" : "Enregistrer l’appel"}
             </Button>
           </div>
         </>
@@ -478,6 +659,7 @@ export function Attendance({ role }: { role: Role }) {
     </>
   );
 }
+
 export function Grades({ role }: { role: Role }) {
   const s = useEduTek();
   const [open, setOpen] = useState(false);
@@ -592,6 +774,7 @@ export function Grades({ role }: { role: Role }) {
     </>
   );
 }
+
 export function Planning() {
   const [mode, setMode] = useState("Semaine");
   const [offset, setOffset] = useState(0);

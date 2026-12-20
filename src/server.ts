@@ -46,7 +46,7 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 async function proxyApiRequest(request: Request): Promise<Response> {
   const target = new URL(request.url);
-  const apiOrigin = new URL(process.env["API_URL"] ?? "http://127.0.0.1:8001");
+  const apiOrigin = new URL(process.env["API_URL"] ?? "http://127.0.0.1:8000");
   target.protocol = apiOrigin.protocol;
   target.host = apiOrigin.host;
 

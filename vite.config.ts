@@ -1,20 +1,35 @@
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
-import tsconfigPaths from "vite-tsconfig-paths";
+
+// Adresse de Symfony (modifiable avec la variable d'environnement API_TARGET).
+const API_TARGET = process.env["API_TARGET"] ?? "http://127.0.0.1:8000";
 
 export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5173,
+    strictPort: true,
     proxy: {
-      "/api": { target: "http://127.0.0.1:8001", changeOrigin: true },
+      "/api": {
+        target: API_TARGET,
+        changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on("error", (err) => {
+            console.error(
+              `[proxy] Symfony injoignable sur ${API_TARGET} : ${err.message}`,
+            );
+          });
+        },
+      },
     },
   },
   resolve: {
-    alias: { "@": `${process.cwd()}/src` },
+    tsconfigPaths: true,
+    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
     dedupe: [
       "react",
       "react-dom",
@@ -26,7 +41,6 @@ export default defineConfig({
   },
   plugins: [
     tailwindcss(),
-    tsconfigPaths({ projects: ["./tsconfig.json"] }),
     tanstackStart({
       server: { entry: "server" },
     }),

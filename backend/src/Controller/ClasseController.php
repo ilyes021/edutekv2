@@ -30,9 +30,10 @@ class ClasseController extends AbstractController
             $classes = $user->getClasse() ? [$user->getClasse()] : [];
         } elseif ($user instanceof Enseignant) {
             $classes = $this->em->createQueryBuilder()
-                ->select('DISTINCT cl')
-                ->from(Cours::class, 'c')
-                ->join('c.classe', 'cl')
+                ->select('cl')
+                ->distinct()
+                ->from(Classe::class, 'cl')
+                ->join(Cours::class, 'c', 'WITH', 'c.classe = cl')
                 ->where('c.enseignant = :enseignant')
                 ->setParameter('enseignant', $user)
                 ->orderBy('cl.nom', 'ASC')

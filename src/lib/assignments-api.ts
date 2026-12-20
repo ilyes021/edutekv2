@@ -17,7 +17,7 @@ type ApiDevoir = {
   bareme: number;
   dateLimite: string | null;
   totalEtudiants: number;
-  cours: { id: number; intitule: string };
+  cours?: { id: number; intitule: string } | null;
   soumission: {
     id: number;
     fichier: string | null;
@@ -33,13 +33,13 @@ function mapAssignment(devoir: ApiDevoir): Assignment {
   return {
     id: String(devoir.id),
     title: devoir.titre,
-    course: devoir.cours.intitule,
-    courseId: String(devoir.cours.id),
+    course: devoir.cours?.intitule ?? "",
+    courseId: String(devoir.cours?.id ?? ""),
     deadline: (devoir.dateLimite ?? "").replace(" ", "T"),
     instructions: devoir.consigne,
     maxScore: devoir.bareme,
     submitted: devoir.soumissions?.length ?? (submission ? 1 : 0),
-    total: devoir.totalEtudiants,
+    total: devoir.totalEtudiants ?? 0,
     ...(submission?.id ? { submissionId: String(submission.id) } : {}),
     ...(submission?.fichier ? { file: submission.fichier } : {}),
     ...(typeof submission?.note === "number" ? { score: submission.note } : {}),
@@ -58,8 +58,8 @@ function mapAssignment(devoir: ApiDevoir): Assignment {
 }
 
 export async function fetchAssignments(): Promise<Assignment[]> {
-  const { devoirs } = await api<{ devoirs: ApiDevoir[] }>("/api/devoirs");
-  return devoirs.map(mapAssignment);
+  const response = await api<{ devoirs?: ApiDevoir[] } | null>("/api/devoirs");
+  return (response?.devoirs ?? []).map(mapAssignment);
 }
 
 export async function createAssignment(input: {
@@ -69,17 +69,20 @@ export async function createAssignment(input: {
   bareme: number;
   dateLimite: string;
 }): Promise<Assignment> {
-  const { devoir } = await api<{ devoir: ApiDevoir }>("/api/devoirs", {
+  const response = await api<{ devoir: ApiDevoir }>("/api/devoirs", {
     method: "POST",
     body: JSON.stringify(input),
   });
-  return mapAssignment(devoir);
+  return mapAssignment(response.devoir);
 }
 
 export async function submitAssignment(id: string, file: File): Promise<void> {
   const form = new FormData();
   form.set("fichier", file);
-  await api(`/api/devoirs/${id}/soumissions`, { method: "POST", body: form });
+  await api(`/api/devoirs/${encodeURIComponent(id)}/soumissions`, {
+    method: "POST",
+    body: form,
+  });
 }
 
 export async function gradeSubmission(
@@ -87,13 +90,16 @@ export async function gradeSubmission(
   note: number,
   commentaire: string,
 ): Promise<ApiSubmission> {
-  const { soumission } = await api<{ soumission: ApiSubmission }>(`/api/soumissions/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify({ note, commentaire }),
-  });
-  return soumission;
+  const response = await api<{ soumission: ApiSubmission }>(
+    `/api/soumissions/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ note, commentaire }),
+    },
+  );
+  return response.soumission;
 }
 
 export async function downloadSubmission(id: string, filename: string): Promise<void> {
-  await downloadApiFile(`/api/soumissions/${id}/fichier`, filename);
+  await downloadApiFile(`/api/soumissions/${encodeURIComponent(id)}/fichier`, filename);
 }

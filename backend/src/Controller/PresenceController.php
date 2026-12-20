@@ -29,7 +29,6 @@ class PresenceController extends AbstractController
     public function list(#[CurrentUser] Utilisateur $user): JsonResponse
     {
         if ($user instanceof Etudiant) {
-            // Student sees their own presence lines
             $lignes = $this->em->getRepository(LignePresence::class)
                 ->findBy(['etudiant' => $user]);
 
@@ -37,23 +36,17 @@ class PresenceController extends AbstractController
                 'presences' => array_map(function (LignePresence $l) {
                     $fiche = $l->getFichePresence();
                     return [
-                        'id'      => $l->getId(),
-                        'statut'  => $l->getStatut()->value,
-                        'motif'   => $l->getMotif(),
-                        'date'    => $fiche->getDate()->format('Y-m-d'),
-                        'seance'  => [
-                            'id'      => $fiche->getSeance()->getId(),
-                            'jour'    => $fiche->getSeance()->getJour()->value,
-                            'matiere' => $fiche->getSeance()->getMatiere()->getIntitule(),
-                            'salle'   => $fiche->getSeance()->getSalle(),
-                        ],
+                        'id'     => $l->getId(),
+                        'statut' => $l->getStatut()->value,
+                        'motif'  => $l->getMotif(),
+                        'date'   => $fiche->getDate()->format('Y-m-d'),
+                        'seance' => $this->serializeSeance($fiche->getSeance()),
                     ];
                 }, $lignes),
             ]);
         }
 
         if ($user instanceof Enseignant) {
-            // Teacher sees fiches for their seances
             $fiches = $this->em->createQueryBuilder()
                 ->select('f')
                 ->from(FichePresence::class, 'f')
@@ -77,7 +70,25 @@ class PresenceController extends AbstractController
         return $this->json(['error' => 'Accès non autorisé.'], Response::HTTP_FORBIDDEN);
     }
 
-    // ── POST /api/presences ────────────────────────────────────────────────────
+    // ── GET /api/presences/seances : séances de l'enseignant connecté ─────────
+
+    #[Route('/seances', name: 'presences_seances', methods: ['GET'])]
+    public function seances(#[CurrentUser] Utilisateur $user): JsonResponse
+    {
+        if ($user instanceof Enseignant) {
+            $seances = $this->em->getRepository(Seance::class)->findBy(['enseignant' => $user]);
+        } elseif ($user instanceof Administrateur) {
+            $seances = $this->em->getRepository(Seance::class)->findAll();
+        } else {
+            return $this->json(['seances' => []]);
+        }
+
+        return $this->json([
+            'seances' => array_map(fn (Seance $s) => $this->serializeSeance($s), $seances),
+        ]);
+    }
+
+    // ── POST /api/presences : enregistrer l'appel ─────────────────────────────
 
     #[Route('', name: 'presences_create', methods: ['POST'])]
     public function create(#[CurrentUser] Utilisateur $user, Request $request): JsonResponse
@@ -107,7 +118,6 @@ class PresenceController extends AbstractController
             return $this->json(['error' => 'Format de date invalide.'], Response::HTTP_BAD_REQUEST);
         }
 
-        // Check if fiche already exists for this seance+date
         $fiche = $this->em->getRepository(FichePresence::class)
             ->findOneBy(['seance' => $seance, 'date' => $date]);
 
@@ -118,20 +128,18 @@ class PresenceController extends AbstractController
             $this->em->persist($fiche);
         }
 
-        // Process each ligne: ['etudiantId' => '...', 'statut' => 'PRESENT', 'motif' => null]
         $etudiants = $this->em->getRepository(Etudiant::class);
         $errors    = [];
 
         foreach ($data['lignes'] as $ligneData) {
             $etudiant = $etudiants->find($ligneData['etudiantId'] ?? '');
             if (!$etudiant) {
-                $errors[] = "Étudiant introuvable: " . ($ligneData['etudiantId'] ?? '?');
+                $errors[] = 'Étudiant introuvable: ' . ($ligneData['etudiantId'] ?? '?');
                 continue;
             }
 
             $statut = StatutPresence::tryFrom($ligneData['statut'] ?? 'PRESENT') ?? StatutPresence::PRESENT;
 
-            // Find or create ligne
             $ligne = null;
             foreach ($fiche->getLignes() as $l) {
                 if ($l->getEtudiant() === $etudiant) {
@@ -152,6 +160,8 @@ class PresenceController extends AbstractController
         }
 
         $this->em->flush();
+        // Recharge la fiche pour que les lignes tout juste créées figurent dans la réponse.
+        $this->em->refresh($fiche);
 
         return $this->json([
             'message' => 'Présence enregistrée.',
@@ -160,7 +170,68 @@ class PresenceController extends AbstractController
         ], Response::HTTP_CREATED);
     }
 
-    // ── Serializer ─────────────────────────────────────────────────────────────
+    // ── POST /api/presences/{id}/justifier : justificatif étudiant ────────────
+
+    #[Route('/{id}/justifier', name: 'presences_justify', methods: ['POST'])]
+    public function justify(#[CurrentUser] Utilisateur $user, string $id, Request $request): JsonResponse
+    {
+        if (!$user instanceof Etudiant) {
+            return $this->json(['error' => 'Réservé aux étudiants.'], Response::HTTP_FORBIDDEN);
+        }
+
+        $ligne = $this->em->getRepository(LignePresence::class)->find($id);
+        if (!$ligne || $ligne->getEtudiant() !== $user) {
+            return $this->json(['error' => 'Présence introuvable.'], Response::HTTP_NOT_FOUND);
+        }
+
+        if ($ligne->getStatut()->value !== 'ABSENT') {
+            return $this->json(['error' => 'Seule une absence peut être justifiée.'], Response::HTTP_BAD_REQUEST);
+        }
+
+        $data  = json_decode($request->getContent(), true) ?? [];
+        $motif = trim((string) ($data['motif'] ?? ''));
+        if ($motif === '') {
+            return $this->json(['error' => 'Le motif est obligatoire.'], Response::HTTP_BAD_REQUEST);
+        }
+
+        $justifie = StatutPresence::tryFrom('JUSTIFIE');
+        if (!$justifie) {
+            return $this->json(['error' => 'Statut JUSTIFIE indisponible.'], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
+
+        $ligne->setStatut($justifie);
+        $ligne->setMotif(mb_substr($motif, 0, 500));
+        $this->em->flush();
+
+        return $this->json([
+            'message'  => 'Justificatif enregistré.',
+            'presence' => [
+                'id'     => $ligne->getId(),
+                'statut' => $ligne->getStatut()->value,
+                'motif'  => $ligne->getMotif(),
+            ],
+        ]);
+    }
+
+    // ── Serializers ───────────────────────────────────────────────────────────
+
+    private function serializeSeance(Seance $s): array
+    {
+        $heure = null;
+        if (method_exists($s, 'getHeureDebut') && $s->getHeureDebut() instanceof \DateTimeInterface) {
+            $heure = $s->getHeureDebut()->format('H:i');
+        }
+
+        return [
+            'id'       => $s->getId(),
+            'jour'     => $s->getJour()->value,
+            'matiere'  => $s->getMatiere()->getIntitule(),
+            'classe'   => $s->getClasse()->getNom(),
+            'classeId' => $s->getClasse()->getId(),
+            'salle'    => $s->getSalle(),
+            'heure'    => $heure,
+        ];
+    }
 
     private function serializeFiche(FichePresence $f): array
     {
@@ -168,25 +239,19 @@ class PresenceController extends AbstractController
             'id'       => $f->getId(),
             'date'     => $f->getDate()->format('Y-m-d'),
             'cloturee' => $f->isCloturee(),
-            'seance'   => [
-                'id'      => $f->getSeance()->getId(),
-                'jour'    => $f->getSeance()->getJour()->value,
-                'matiere' => $f->getSeance()->getMatiere()->getIntitule(),
-                'classe'  => $f->getSeance()->getClasse()->getNom(),
-                'salle'   => $f->getSeance()->getSalle(),
-            ],
-            'lignes'   => $f->getLignes()->map(function (LignePresence $l) {
+            'seance'   => $this->serializeSeance($f->getSeance()),
+            'lignes'   => array_values($f->getLignes()->map(function (LignePresence $l) {
                 return [
-                    'id'      => $l->getId(),
-                    'statut'  => $l->getStatut()->value,
-                    'motif'   => $l->getMotif(),
-                    'etudiant'=> [
+                    'id'       => $l->getId(),
+                    'statut'   => $l->getStatut()->value,
+                    'motif'    => $l->getMotif(),
+                    'etudiant' => [
                         'id'     => $l->getEtudiant()->getId(),
                         'nom'    => $l->getEtudiant()->getNom(),
                         'prenom' => $l->getEtudiant()->getPrenom(),
                     ],
                 ];
-            })->toArray(),
+            })->toArray()),
         ];
     }
 }

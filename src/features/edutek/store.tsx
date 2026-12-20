@@ -4,7 +4,11 @@ import databaseImage from "@/assets/database.jpg";
 import webImage from "@/assets/web.jpg";
 import { useApiSync } from "@/lib/api-sync";
 import type { AttendanceStatus, Role, RequestStatus } from "./domain";
+import type { PresenceSheet, StudentPresence, TeacherSeance } from "@/lib/presences-api";
+import type { Creneau } from "@/lib/planning-api";
+
 export type SessionUser = { id: string; email: string; role: Role; name: string };
+
 export type DocRequest = {
   id: string;
   student: string;
@@ -15,6 +19,7 @@ export type DocRequest = {
   status: RequestStatus;
   response?: string;
 };
+
 export type CertRequest = {
   id: string;
   student: string;
@@ -26,6 +31,7 @@ export type CertRequest = {
   examDate?: string;
   room?: string;
 };
+
 export type Internship = {
   id: string;
   student: string;
@@ -43,6 +49,7 @@ export type Internship = {
   jury?: string;
   defenseGrade?: number;
 };
+
 export type Course = {
   id: string;
   title: string;
@@ -54,6 +61,7 @@ export type Course = {
   students: number;
   progress: number;
 };
+
 export type Assignment = {
   id: string;
   title: string;
@@ -80,6 +88,7 @@ export type Assignment = {
     comment?: string;
   }[];
 };
+
 export type Announcement = {
   id: string;
   title: string;
@@ -91,6 +100,7 @@ export type Announcement = {
   classId?: number | null;
   authorId?: string;
 };
+
 export type Person = {
   id: string;
   name: string;
@@ -102,8 +112,10 @@ export type Person = {
   classId?: number | null;
   departmentId?: number | null;
 };
+
 export type MessageContact = { id: string; name: string; role: Role };
 export type MessageItem = { id: string; text: string; mine: boolean; date: string; read: boolean };
+
 export type AcademicClass = {
   id: number;
   code: string;
@@ -115,8 +127,10 @@ export type AcademicClass = {
   year: string;
   students: Person[];
 };
+
 export type Department = { id: number; name: string };
 export type AcademicYear = { id: number; name: string };
+
 export const initialCourses: Course[] = [
   {
     id: "algo",
@@ -157,6 +171,7 @@ export const initialCourses: Course[] = [
     progress: 35,
   },
 ];
+
 export const initialPeople: Person[] = [
   {
     id: "s1",
@@ -207,6 +222,7 @@ export const initialPeople: Person[] = [
     active: true,
   },
 ];
+
 export const initialAssignments: Assignment[] = [
   {
     id: "a1",
@@ -237,6 +253,7 @@ export const initialAssignments: Assignment[] = [
     submittedAt: "2026-10-06T14:00",
   },
 ];
+
 export const sessions = [
   {
     day: 2,
@@ -311,6 +328,7 @@ export const sessions = [
     tone: "secondary",
   },
 ];
+
 export type Quiz = {
   id: string;
   title: string;
@@ -326,6 +344,7 @@ export type Quiz = {
     type: "QCM" | "Vrai/Faux" | "Réponse courte";
   }[];
 };
+
 export const initialQuizzes: Quiz[] = [
   {
     id: "q1",
@@ -372,12 +391,14 @@ export const initialQuizzes: Quiz[] = [
     ],
   },
 ];
+
 function useSampleState() {
   const [role, setRole] = useState<Role>("enseignant");
   const [courses, setCourses] = useState(initialCourses);
   const [assignments, setAssignments] = useState(initialAssignments);
   const [people, setPeople] = useState(initialPeople);
   const [quizzes, setQuizzes] = useState(initialQuizzes);
+
   const [attendance, setAttendance] = useState<Record<string, AttendanceStatus>>({
     s1: "Présent",
     s2: "Présent",
@@ -387,11 +408,21 @@ function useSampleState() {
   const [attendanceHistory, setAttendanceHistory] = useState<
     { date: string; session: string; values: Record<string, AttendanceStatus> }[]
   >([]);
+
+  // Présences réelles (API)
+  const [presences, setPresences] = useState<StudentPresence[]>([]);
+  const [attendanceSheets, setAttendanceSheets] = useState<PresenceSheet[]>([]);
+  const [seances, setSeances] = useState<TeacherSeance[]>([]);
+
+  // Emploi du temps réel (API)
+  const [planning, setPlanning] = useState<Creneau[]>([]);
+
   const [grades, setGrades] = useState([
     { subject: "Algorithmique", score: 15.5, coefficient: 3 },
     { subject: "Bases de données", score: 16, coefficient: 2 },
     { subject: "Développement web", score: 14, coefficient: 2 },
   ]);
+
   const [announcements, setAnnouncements] = useState<Announcement[]>([
     {
       id: "n1",
@@ -408,11 +439,13 @@ function useSampleState() {
       date: "2026-10-06T14:30",
     },
   ]);
+
   const [messages, setMessages] = useState<Record<string, MessageItem[]>>({});
   const [messageContacts, setMessageContacts] = useState<MessageContact[]>([]);
   const [classes, setClasses] = useState<AcademicClass[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
+
   const [resources, setResources] = useState([
     {
       name: "Support — Structures de données.pdf",
@@ -433,6 +466,7 @@ function useSampleState() {
       size: "MDN Web Docs",
     },
   ]);
+
   const [organisations, setOrganisations] = useState({
     classes: [
       "L2 Informatique · Groupe A",
@@ -443,13 +477,16 @@ function useSampleState() {
     matieres: ["Algorithmique", "Bases de données", "Développement web"],
     annees: ["2026 – 2027", "2025 – 2026"],
   });
+
   const [profile, setProfile] = useState({
     name: "Amine Mansour",
     email: "amine.mansour@edutek.example",
     notifications: true,
   });
+
   const [user, setUserState] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
+
   useEffect(() => {
     try {
       const v = sessionStorage.getItem("edutek-user");
@@ -459,11 +496,13 @@ function useSampleState() {
     }
     setReady(true);
   }, []);
+
   const setUser = (u: SessionUser | null) => {
     setUserState(u);
     if (u) sessionStorage.setItem("edutek-user", JSON.stringify(u));
     else sessionStorage.removeItem("edutek-user");
   };
+
   const [docRequests, setDocRequests] = useState<DocRequest[]>([
     {
       id: "d1",
@@ -485,6 +524,7 @@ function useSampleState() {
       status: "En attente",
     },
   ]);
+
   const [certRequests, setCertRequests] = useState<CertRequest[]>([
     {
       id: "c1",
@@ -497,6 +537,7 @@ function useSampleState() {
         "Dossier reçu. Merci de fournir une copie de la carte d’étudiant et le reçu de paiement des frais d’examen.",
     },
   ]);
+
   const [internships, setInternships] = useState<Internship[]>([
     {
       id: "i1",
@@ -521,6 +562,7 @@ function useSampleState() {
       reportStatus: "Déposé",
     },
   ]);
+
   useApiSync(user, {
     setCourses,
     setGrades,
@@ -537,8 +579,13 @@ function useSampleState() {
     setDepartments,
     setAcademicYears,
     setOrganisations,
+    setPresences,
+    setAttendanceSheets,
+    setSeances,
+    setPlanning,
     setPeople,
   });
+
   return {
     user,
     setUser,
@@ -563,6 +610,14 @@ function useSampleState() {
     setAttendance,
     attendanceHistory,
     setAttendanceHistory,
+    presences,
+    setPresences,
+    attendanceSheets,
+    setAttendanceSheets,
+    seances,
+    setSeances,
+    planning,
+    setPlanning,
     grades,
     setGrades,
     announcements,
@@ -585,13 +640,17 @@ function useSampleState() {
     setProfile,
   };
 }
+
 type Store = ReturnType<typeof useSampleState>;
+
 const g = globalThis as unknown as { __edutekCtx?: React.Context<Store | null> };
 const Context = g.__edutekCtx ?? (g.__edutekCtx = createContext<Store | null>(null));
+
 export function EduTekProvider({ children }: { children: ReactNode }) {
   const value = useSampleState();
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
+
 export function useEduTek() {
   const value = useContext(Context);
   if (!value) throw new Error("EduTek provider missing");

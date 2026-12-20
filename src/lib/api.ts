@@ -55,11 +55,42 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const res = await fetch(`${BASE}${path}`, { ...init, headers });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new ApiError(data?.error ?? `Erreur ${res.status}`, res.status);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError(
+      "Serveur injoignable. Vérifiez que le backend est lancé.",
+      0,
+    );
   }
+
+  const text = await res.text();
+  let data: any = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!res.ok) {
+    throw new ApiError(
+      data?.error ?? data?.message ?? `Erreur ${res.status}`,
+      res.status,
+    );
+  }
+
+  // Vite renvoie index.html (status 200) si le proxy ou le backend n'est pas configuré.
+  const contentType = res.headers.get("content-type") ?? "";
+  if (text && data === null && contentType.includes("text/html")) {
+    throw new ApiError(
+      "Réponse HTML reçue au lieu de JSON : vérifiez le proxy Vite ou VITE_API_URL.",
+      res.status,
+    );
+  }
+
   return data as T;
 }
 
