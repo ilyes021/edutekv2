@@ -19,7 +19,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
 #[Route('/api/planning', format: 'json')]
-class PlanningController extends AbstractController
+class PlanningDemandeController extends AbstractController
 {
     /** 0 = lundi … 6 = dimanche */
     private const DAY_ALIASES = [
