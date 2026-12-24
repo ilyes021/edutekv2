@@ -1,4 +1,5 @@
 import { sectionPaths } from './navigation';
+import { Prefs } from './prefs';
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { useState, useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -306,15 +307,7 @@ export function Workspace({
               <span className="absolute end-2 top-2 size-1.5 rounded-full bg-primary" />
             </Button>
 
-            <select
-              aria-label="Langue"
-              value={i18n.language}
-              onChange={(e) => i18n.changeLanguage(e.target.value)}
-              className="hidden bg-transparent text-xs sm:block"
-            >
-              <option value="fr">FR</option>
-              <option value="en">EN</option>
-            </select>
+            <Prefs />
 
             <div className="hidden h-7 border-e sm:block" />
 
@@ -358,16 +351,6 @@ export function Workspace({
         <DialogContent className="max-h-[90vh] w-[calc(100%-32px)] overflow-y-auto">
           <DialogTitle>EduTek</DialogTitle>
           <DialogDescription>{roleNames[role]}</DialogDescription>
-
-          <select
-            aria-label="Langue mobile"
-            className="rounded-md border bg-card p-2"
-            value={i18n.language}
-            onChange={(e) => i18n.changeLanguage(e.target.value)}
-          >
-            <option value="fr">Français</option>
-            <option value="en">English</option>
-          </select>
 
           <nav>{navigation}</nav>
 

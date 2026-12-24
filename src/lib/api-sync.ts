@@ -161,7 +161,7 @@ export function useApiSync(user: SessionUser | null, set: Setters) {
       const list = await fetchDemandes();
       if (isActive()) set.setDocRequests(list);
     },
-    10000,
+    4000,
   );
 
   // Certifications (10 s) : étudiant et admin
@@ -172,7 +172,7 @@ export function useApiSync(user: SessionUser | null, set: Setters) {
       const list = await fetchCertifications();
       if (isActive()) set.setCertRequests(list);
     },
-    10000,
+    4000,
   );
 
   // Séances (15 s) : enseignant

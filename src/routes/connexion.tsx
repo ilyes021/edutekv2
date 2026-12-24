@@ -1,8 +1,9 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { GraduationCap, ArrowUpRight, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Prefs, useTr } from "@/features/edutek/prefs";
 import { useEduTek } from "@/features/edutek/store";
 import {
   roleNames,
@@ -23,6 +24,7 @@ export const Route = createFileRoute("/connexion")({
 });
 
 function Connection() {
+  const tr = useTr();
   const s = useEduTek();
   const navigate = useNavigate();
   const { espace } = Route.useSearch();
@@ -62,11 +64,12 @@ function Connection() {
   return (
     <main className="grid min-h-screen place-items-center bg-muted px-5">
       <div className="w-full max-w-md py-12">
+        <Prefs />
         <GraduationCap size={48} className="mb-5 text-primary" />
         <h1 className="text-4xl font-semibold">
           EduTek<span className="text-primary">.</span>
         </h1>
-        <p className="mb-8 mt-3 text-muted-foreground">Connectez-vous à votre espace</p>
+        <p className="mb-8 mt-3 text-muted-foreground">{tr("Connectez-vous à votre espace", "Sign in to your space")}</p>
         <div className="mb-6 grid grid-cols-3 gap-1 rounded-lg bg-card p-1" role="tablist">
           {roles.map((r) => (
             <button
@@ -86,7 +89,7 @@ function Connection() {
         </div>
         <form className="space-y-4" onSubmit={submit}>
           <label className="grid gap-2 text-sm">
-            Adresse e-mail
+            {tr("Adresse e-mail", "Email address")}
             <Input
               type="email"
               required
@@ -96,7 +99,7 @@ function Connection() {
             />
           </label>
           <label className="grid gap-2 text-sm">
-            Mot de passe
+            {tr("Mot de passe", "Password")}
             <Input
               type="password"
               required
@@ -105,6 +108,9 @@ function Connection() {
               autoComplete="current-password"
             />
           </label>
+          <Link to="/mot-de-passe" search={{ token: undefined }} className="block text-sm underline">
+            {tr("Mot de passe oublié ?", "Forgot password?")}
+          </Link>
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}

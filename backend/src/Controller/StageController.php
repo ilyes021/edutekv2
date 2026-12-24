@@ -161,6 +161,10 @@ class StageController extends AbstractController
             return $this->json(['error' => 'Stage introuvable.'], Response::HTTP_NOT_FOUND);
         }
 
+        if ($user instanceof Enseignant && $stage->getEnseignant() !== $user) {
+            return $this->json(['error' => 'Accès non autorisé.'], Response::HTTP_FORBIDDEN);
+        }
+
         $data = json_decode($request->getContent(), true);
         if (!is_array($data)) {
             return $this->json(['error' => 'Corps JSON invalide.'], Response::HTTP_BAD_REQUEST);
@@ -204,6 +208,25 @@ class StageController extends AbstractController
         $this->em->flush();
 
         return $this->json(['message' => 'Soutenance planifiée.', 'soutenance' => $this->serializeSoutenance($soutenance)]);
+    }
+
+    #[Route('/{id}/rapport', name: 'stage_rapport_review', methods: ['PATCH'])]
+    public function review(string $id, #[CurrentUser] Utilisateur $user, Request $request): JsonResponse
+    {
+        $stage = $this->em->getRepository(Stage::class)->find($id);
+        $rapport = $stage?->getRapportStage();
+        if (!$rapport) {
+            return $this->json(['error' => 'Rapport introuvable.'], Response::HTTP_NOT_FOUND);
+        }
+        if (!$user instanceof Enseignant || $stage->getEnseignant() !== $user) {
+            return $this->json(['error' => 'Accès non autorisé.'], Response::HTTP_FORBIDDEN);
+        }
+        $data = json_decode($request->getContent(), true);
+        ($data['valide'] ?? false) === true ? $rapport->valider() : $rapport->demanderCorrection();
+        $rapport->setFeedback(trim((string) ($data['feedback'] ?? '')));
+        $this->em->flush();
+
+        return $this->json(['rapport' => $this->serializeRapport($rapport)]);
     }
 
     // ── Serializers ────────────────────────────────────────────────────────────

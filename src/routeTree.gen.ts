@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as RoleRouteImport } from './routes/$role'
 import { Route as ConnexionRouteImport } from './routes/connexion'
+import { Route as MotDePasseRouteImport } from './routes/mot-de-passe'
 import { Route as RoleIndexRouteImport } from './routes/$role.index'
 import { Route as RoleAnnoncesRouteImport } from './routes/$role.annonces'
 import { Route as RoleAssistantRouteImport } from './routes/$role.assistant'
@@ -47,6 +48,11 @@ const RoleRoute = RoleRouteImport.update({
 const ConnexionRoute = ConnexionRouteImport.update({
   id: '/connexion',
   path: '/connexion',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MotDePasseRoute = MotDePasseRouteImport.update({
+  id: '/mot-de-passe',
+  path: '/mot-de-passe',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RoleIndexRoute = RoleIndexRouteImport.update({
@@ -159,6 +165,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$role': typeof RoleRouteWithChildren
   '/connexion': typeof ConnexionRoute
+  '/mot-de-passe': typeof MotDePasseRoute
   '/$role/annonces': typeof RoleAnnoncesRoute
   '/$role/assistant': typeof RoleAssistantRoute
   '/$role/certificats': typeof RoleCertificatsRoute
@@ -184,6 +191,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/connexion': typeof ConnexionRoute
+  '/mot-de-passe': typeof MotDePasseRoute
   '/$role/annonces': typeof RoleAnnoncesRoute
   '/$role/assistant': typeof RoleAssistantRoute
   '/$role/certificats': typeof RoleCertificatsRoute
@@ -210,6 +218,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/$role': typeof RoleRouteWithChildren
   '/connexion': typeof ConnexionRoute
+  '/mot-de-passe': typeof MotDePasseRoute
   '/$role/annonces': typeof RoleAnnoncesRoute
   '/$role/assistant': typeof RoleAssistantRoute
   '/$role/certificats': typeof RoleCertificatsRoute
@@ -238,6 +247,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$role'
     | '/connexion'
+    | '/mot-de-passe'
     | '/$role/annonces'
     | '/$role/assistant'
     | '/$role/certificats'
@@ -263,6 +273,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/connexion'
+    | '/mot-de-passe'
     | '/$role/annonces'
     | '/$role/assistant'
     | '/$role/certificats'
@@ -288,6 +299,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$role'
     | '/connexion'
+    | '/mot-de-passe'
     | '/$role/annonces'
     | '/$role/assistant'
     | '/$role/certificats'
@@ -315,6 +327,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   RoleRoute: typeof RoleRouteWithChildren
   ConnexionRoute: typeof ConnexionRoute
+  MotDePasseRoute: typeof MotDePasseRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -338,6 +351,13 @@ declare module '@tanstack/react-router' {
       path: '/connexion'
       fullPath: '/connexion'
       preLoaderRoute: typeof ConnexionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mot-de-passe': {
+      id: '/mot-de-passe'
+      path: '/mot-de-passe'
+      fullPath: '/mot-de-passe'
+      preLoaderRoute: typeof MotDePasseRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$role/': {
@@ -554,6 +574,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   RoleRoute: RoleRouteWithChildren,
   ConnexionRoute: ConnexionRoute,
+  MotDePasseRoute: MotDePasseRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

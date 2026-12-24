@@ -20,6 +20,7 @@ security:
                 - App\Security\ApiTokenAuthenticator
 
     access_control:
+        - { path: ^/api/password/, roles: PUBLIC_ACCESS }
         - { path: ^/api/login, roles: PUBLIC_ACCESS }
         - { path: ^/api, roles: IS_AUTHENTICATED_FULLY }
 

@@ -60,6 +60,15 @@ protected Collection $messagesEnvoyes;
 #[ORM\OneToMany(mappedBy: 'destinataire', targetEntity: Message::class)]
 protected Collection $messagesRecus;
 
+    #[ORM\Column(length: 64, nullable: true)]
+    protected ?string $resetTokenHash = null;
+
+    #[ORM\Column(nullable: true)]
+    protected ?\DateTimeImmutable $resetExpiresAt = null;
+
+    public function setReset(?string $hash, ?\DateTimeImmutable $expires): void { $this->resetTokenHash = $hash; $this->resetExpiresAt = $expires; }
+    public function getResetExpiresAt(): ?\DateTimeImmutable { return $this->resetExpiresAt; }
+
     public function __construct()
     {
         $this->dateCreation = new \DateTimeImmutable();

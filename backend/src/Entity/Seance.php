@@ -42,6 +42,12 @@ class Seance
     #[ORM\OneToMany(mappedBy: 'seance', targetEntity: FichePresence::class, cascade: ['remove'])]
     private Collection $fichesPresence;
 
+    #[ORM\Column(options: ['default' => false])]
+    private bool $publie = false;
+
+    public function isPublie(): bool { return $this->publie; }
+    public function setPublie(bool $publie): static { $this->publie = $publie; return $this; }
+
     public function __construct()
     {
         $this->id             = \Symfony\Component\Uid\Uuid::v4()->toRfc4122();
