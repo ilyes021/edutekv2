@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import * as P from "@/lib/planning-api";
 import { useTr } from "./prefs";
 import { useEduTek } from "./store";
+import { Demandes, type Demande } from "./demandes";
 
 const empty: P.CreneauInput = {
   dayIndex: 0, classeId: "", matiereId: "", enseignantId: "", salle: "", debut: "09:00", fin: "10:30",
@@ -20,12 +21,18 @@ export function Planning() {
   const [editId, setEditId] = useState<string>();
   const [classe, setClasse] = useState("");
   const [message, setMessage] = useState("");
+  const [week, setWeek] = useState(0);
+  const [changes, setChanges] = useState<Demande[]>([]);
   const days = tr("Lundi,Mardi,Mercredi,Jeudi,Vendredi,Samedi", "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday").split(",");
 
   const load = useCallback(() => P.fetchPlanning().then(setList).catch((e) => setMessage(e.message)), []);
   useEffect(() => {
     void load();
-    if (isAdmin) P.fetchPlanningOptions().then(setOpts).catch((e) => setMessage(e.message));
+    if (!isAdmin) return;
+    const loadOptions = () => P.fetchPlanningOptions().then(setOpts).catch((e) => setMessage(e.message));
+    void loadOptions();
+    const timer = setInterval(loadOptions, 5000);
+    return () => clearInterval(timer);
   }, [isAdmin, load]);
 
   async function run(action: () => Promise<unknown>, done: string) {
@@ -57,6 +64,18 @@ export function Planning() {
   );
   const classes = [...new Map(list.map((c) => [String(c.classeId), c.classe]))];
   const shown = list.filter((c) => !classe || String(c.classeId) === classe);
+
+  const mondayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+  const current = mondayOf(new Date());
+  const monday = new Date(current.getFullYear(), current.getMonth(), current.getDate() + week * 7);
+  // arrondi : une semaine avec changement d’heure ne fait pas exactement 7 × 24 h
+  const goTo = (value: string) => {
+    if (value) setWeek(Math.max(0, Math.round((mondayOf(new Date(`${value}T12:00`)).getTime() - current.getTime()) / 604800000)));
+  };
+  const dayDate = (i: number) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i).toLocaleDateString("fr-FR");
+
+  const accepted = changes.filter((d) => d.statut === "VALIDEE" && d.type !== "PERMANENT");
+  const isoDate = (i: number) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i).toLocaleDateString("en-CA");
 
   return (
     <>
@@ -95,11 +114,24 @@ export function Planning() {
         )}
         <p role="status" className="text-sm text-muted-foreground">{message}</p>
       </div>
+      <Demandes role={role} seances={list} onChange={load} onList={setChanges} />
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Button variant="outline" disabled={week === 0} onClick={() => setWeek(week - 1)}>
+          {tr("Semaine précédente", "Previous week")}
+        </Button>
+        <Button variant="outline" onClick={() => setWeek(week + 1)}>{tr("Semaine suivante", "Next week")}</Button>
+        <Input type="date" className="w-44" aria-label={tr("Aller à une date", "Go to date")}
+          min={new Date().toLocaleDateString("en-CA")} onChange={(e) => goTo(e.target.value)} />
+        {week > 0 && <Button variant="link" onClick={() => setWeek(0)}>{tr("Cette semaine", "This week")}</Button>}
+        <span className="text-sm font-semibold">
+          {tr("Semaine du", "Week of")} {dayDate(0)} {tr("au", "to")} {dayDate(5)}
+        </span>
+      </div>
       <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-6">
         {days.map((day, i) => (
           <section key={day} className="space-y-2">
-            <h2 className="border-b pb-2 text-center text-sm font-semibold">{day}</h2>
-            {shown.filter((c) => c.dayIndex === i).map((c) => (
+            <h2 className="border-b pb-2 text-center text-sm font-semibold">{day}<span className="block text-xs font-normal">{dayDate(i)}</span></h2>
+            {shown.filter((c) => c.dayIndex === i && !accepted.some((d) => d.seanceId === c.id && d.dateOrigine === isoDate(i))).map((c) => (
               <div key={c.id} className="rounded-lg bg-secondary p-3 text-xs">
                 <p className="font-medium">{c.debut}–{c.fin}</p>
                 <p className="text-sm font-semibold">{c.matiere}</p>
@@ -119,6 +151,17 @@ export function Planning() {
                     }}>{tr("Supprimer", "Delete")}</button>
                   </div>
                 )}
+              </div>
+            ))}
+            {accepted.filter((d) => d.date === isoDate(i) && (!classe || String(d.classeId) === classe)).map((d) => (
+              <div key={d.id} className="rounded-lg border-2 border-primary p-3 text-xs">
+                <p className="font-semibold text-primary">
+                  {d.type === "RATTRAPAGE" ? tr("Rattrapage", "Make-up") : tr("Changement temporaire", "Temporary change")}
+                </p>
+                <p className="font-medium">{d.debut}–{d.fin}</p>
+                <p className="text-sm font-semibold">{d.matiere}</p>
+                <p>{d.classe} {d.salle && `· ${d.salle}`}</p>
+                <p className="text-muted-foreground">{d.enseignant}</p>
               </div>
             ))}
           </section>

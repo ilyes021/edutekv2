@@ -90,6 +90,7 @@ export type Assignment = {
 };
 
 export type Announcement = {
+  read?: boolean;
   id: string;
   title: string;
   body: string;

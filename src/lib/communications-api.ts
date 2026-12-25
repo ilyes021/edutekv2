@@ -15,6 +15,7 @@ type ApiAnnouncement = {
   cible: "TOUS" | "ENSEIGNANTS" | "ETUDIANTS" | "CLASSE";
   classeId: number | null;
   auteurId: number;
+  lu: boolean;
 };
 
 type ApiMessage = {
@@ -39,6 +40,7 @@ function mapAnnouncement(item: ApiAnnouncement): Announcement {
     target: item.cible,
     classId: item.classeId,
     authorId: String(item.auteurId),
+    read: item.lu,
   };
 }
 
@@ -73,6 +75,10 @@ export async function deleteAnnouncement(id: string): Promise<void> {
   await api(`/api/annonces/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
+}
+
+export async function markAnnouncementRead(id: string): Promise<void> {
+  await api(`/api/annonces/${encodeURIComponent(id)}/lu`, { method: "PATCH" });
 }
 
 export async function fetchMessageContacts(): Promise<MessageContact[]> {

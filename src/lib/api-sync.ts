@@ -90,7 +90,7 @@ function usePolling(
     };
 
     void tick();
-    const timer = window.setInterval(tick, ms);
+    const timer = window.setInterval(tick, Math.min(ms, 5000));
     const onVisible = () => {
       if (!document.hidden) void tick();
     };

@@ -1,3 +1,4 @@
+import { Planning } from "./planning";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Plus, Download, LockKeyhole, Pencil, Trash2 } from "lucide-react";
@@ -359,7 +360,8 @@ export function Users() {
 }
 export function Organisation() {
   const s = useEduTek();
-  const [tab, setTab] = useState<"classes" | "filieres" | "matieres" | "annees">("classes");
+  const [tab, setTab] = useState<"classes" | "filieres" | "matieres" | "annees" | "emploi">("classes");
+  const list = tab === "emploi" ? "classes" : tab;
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const labels = {
@@ -367,6 +369,7 @@ export function Organisation() {
     filieres: "Filières",
     matieres: "Matières",
     annees: "Années scolaires",
+    emploi: "Emploi du temps",
   };
   return (
     <>
@@ -374,7 +377,7 @@ export function Organisation() {
         title="Organisation"
         subtitle="Structure pédagogique et années scolaires."
         action={
-          tab === "classes" ? (
+          tab === "emploi" ? null : tab === "classes" ? (
             <Button asChild>
               <Link to="/$role/classes" params={{ role: "admin" }}>
                 <Plus />
@@ -401,8 +404,9 @@ export function Organisation() {
           </Button>
         ))}
       </div>
+      {tab === "emploi" ? <Planning /> : (
       <Table headers={["Nom", "Statut"]}>
-        {s.organisations[tab].map((v) => (
+        {s.organisations[list].map((v) => (
           <tr key={v}>
             <td className="font-semibold">{v}</td>
             <td>
@@ -417,17 +421,18 @@ export function Organisation() {
           </tr>
         ))}
       </Table>
+      )}
       <ModalForm
         title={`Ajouter · ${labels[tab]}`}
         open={open && tab !== "classes"}
         onClose={() => setOpen(false)}
         onSubmit={(e) => {
           e.preventDefault();
-          if (s.organisations[tab].includes(name)) {
+          if (s.organisations[list].includes(name)) {
             toast.error("Cet élément existe déjà");
             return;
           }
-          s.setOrganisations((p) => ({ ...p, [tab]: [...p[tab], name] }));
+          s.setOrganisations((p) => ({ ...p, [list]: [...p[list], name] }));
           setOpen(false);
           setName("");
           toast.success("Élément ajouté");

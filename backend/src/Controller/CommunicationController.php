@@ -30,7 +30,7 @@ class CommunicationController extends AbstractController
         $annonces = $this->em->getRepository(Annonce::class)->findBy([], ['datePublication' => 'DESC']);
         $visible = array_filter($annonces, fn (Annonce $annonce) => $this->annonceVisible($annonce, $user));
 
-        return $this->json(['annonces' => array_map([$this, 'serializeAnnonce'], array_values($visible))]);
+        return $this->json(['annonces' => array_map(fn (Annonce $a) => $this->serializeAnnonce($a) + ['lu' => $a->estLuePar($user)], array_values($visible))]);
     }
 
     #[Route('/annonces', name: 'annonces_create', methods: ['POST'])]
@@ -70,6 +70,18 @@ class CommunicationController extends AbstractController
         $this->em->flush();
 
         return $this->json(['annonce' => $this->serializeAnnonce($annonce)], Response::HTTP_CREATED);
+    }
+
+    #[Route('/annonces/{id}/lu', methods: ['PATCH'])]
+    public function markAnnouncementRead(string $id, #[CurrentUser] Utilisateur $user): JsonResponse
+    {
+        $annonce = $this->em->getRepository(Annonce::class)->find($id);
+        if (!$annonce || !$this->annonceVisible($annonce, $user)) {
+            return $this->json(['error' => 'Annonce introuvable.'], Response::HTTP_NOT_FOUND);
+        }
+        $annonce->marquerLue($user);
+        $this->em->flush();
+        return $this->json(['lu' => true]);
     }
 
     #[Route('/annonces/{id}', name: 'annonces_delete', methods: ['DELETE'])]

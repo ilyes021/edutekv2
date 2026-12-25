@@ -48,6 +48,7 @@ import {
   phaseTwo,
 } from './domain';
 import { toast } from 'sonner';
+import { markAnnouncementRead, markMessageRead } from '@/lib/communications-api';
 
 const nav = [
   { key: 'cours', icon: BookOpen },
@@ -98,7 +99,31 @@ export function Workspace({
     .flat()
     .filter((message) => !message.mine && !message.read).length;
 
-  const announcementsCount = announcements.length;
+  const announcementsCount = announcements.filter((a) => !a.read).length;
+  const unreadAnnouncements = announcements.filter((a) => !a.read);
+  const unreadMessages = Object.entries(store.messages).flatMap(([contactId, items]) =>
+    items.filter((m) => !m.mine && !m.read).map((m) => ({
+      ...m,
+      from: store.messageContacts.find((c) => c.id === contactId)?.name ?? 'Message',
+    })),
+  );
+  const unreadCount = unreadAnnouncements.length + unreadMessages.length;
+  async function markAllRead() {
+    try {
+      await Promise.all([
+        ...unreadAnnouncements.map((a) => markAnnouncementRead(a.id)),
+        ...unreadMessages.map((m) => markMessageRead(m.id)),
+      ]);
+      store.setAnnouncements((items) => items.map((a) => ({ ...a, read: true })));
+      store.setMessages((threads) =>
+        Object.fromEntries(Object.entries(threads).map(([id, items]) => [id, items.map((m) => ({ ...m, read: true }))])),
+      );
+      setNotifications(false);
+      toast.success('Notifications marquées comme lues');
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  }
 
   useEffect(() => {
     if (routeRole && routeRole !== store.role) {
@@ -304,7 +329,7 @@ export function Workspace({
               onClick={() => setNotifications(true)}
             >
               <Bell />
-              <span className="absolute end-2 top-2 size-1.5 rounded-full bg-primary" />
+              {unreadCount > 0 && <span className="absolute end-2 top-2 size-1.5 rounded-full bg-primary" />}
             </Button>
 
             <Prefs />
@@ -440,25 +465,28 @@ export function Workspace({
       </Dialog>
 
       <Dialog open={notifications} onOpenChange={setNotifications}>
-        <DialogContent className="w-[calc(100%-32px)]">
+        <DialogContent className="max-h-[85vh] w-[calc(100%-32px)] overflow-y-auto">
           <DialogTitle>Notifications</DialogTitle>
-          <DialogDescription>Votre actualité pédagogique</DialogDescription>
+          <DialogDescription>Messages et annonces non lus</DialogDescription>
 
-          {announcements.map((a) => (
+          {unreadMessages.map((m) => (
+            <div key={m.id} className="border-b py-3">
+              <p className="font-semibold">Message · {m.from}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{m.text}</p>
+            </div>
+          ))}
+          {unreadAnnouncements.map((a) => (
             <div key={a.id} className="border-b py-3">
-              <p className="font-semibold">{a.title}</p>
+              <p className="font-semibold">Annonce · {a.title}</p>
               <p className="mt-1 text-sm text-muted-foreground">{a.body}</p>
             </div>
           ))}
 
-          <Button
-            onClick={() => {
-              setNotifications(false);
-              toast.success('Notifications marquées comme lues');
-            }}
-          >
-            Tout marquer comme lu
-          </Button>
+          {unreadCount === 0 ? (
+            <p className="py-4 text-sm text-muted-foreground">Aucune nouvelle notification.</p>
+          ) : (
+            <Button onClick={markAllRead}>Tout marquer comme lu</Button>
+          )}
         </DialogContent>
       </Dialog>
     </div>

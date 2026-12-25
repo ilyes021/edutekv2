@@ -9,7 +9,9 @@ import { useEduTek } from "./store";
 import type { Role } from "./domain";
 import { downloadReport } from "./export";
 import { toast } from "sonner";
-import { createAnnouncement, deleteAnnouncement, sendMessage } from "@/lib/communications-api";
+import { createAnnouncement, markAnnouncementRead,
+  markMessageRead,
+  deleteAnnouncement, sendMessage } from "@/lib/communications-api";
 export function Announcements({ role }: { role: Role }) {
   const s = useEduTek();
   const [open, setOpen] = useState(false);
@@ -50,6 +52,14 @@ export function Announcements({ role }: { role: Role }) {
       toast.error(error instanceof Error ? error.message : "Impossible de publier l’annonce");
     } finally {
       setSaving(false);
+    }
+  }
+  async function read(id: string) {
+    try {
+      await markAnnouncementRead(id);
+      s.setAnnouncements((items) => items.map((i) => (i.id === id ? { ...i, read: true } : i)));
+    } catch (error) {
+      toast.error((error as Error).message);
     }
   }
   async function remove(id: string) {
@@ -96,6 +106,11 @@ export function Announcements({ role }: { role: Role }) {
             <p className="mt-3 max-w-3xl whitespace-pre-wrap text-sm leading-7 text-muted-foreground">
               {a.body}
             </p>
+            {!a.read && (
+              <Button variant="outline" size="sm" className="mt-3 me-2" onClick={() => read(a.id)}>
+                Marquer comme lu
+              </Button>
+            )}
             {a.attachment && (
               <Button
                 variant="link"
@@ -166,6 +181,15 @@ export function Messages() {
     if (!s.messageContacts.some((item) => item.id === contactId))
       setContactId(s.messageContacts[0]?.id ?? "");
   }, [s.messageContacts, contactId]);
+  const unread = (s.messages[contactId] ?? []).filter((m) => !m.mine && !m.read);
+  async function readAll() {
+    try {
+      await Promise.all(unread.map((m) => markMessageRead(m.id)));
+      s.setMessages((t) => ({ ...t, [contactId]: (t[contactId] ?? []).map((m) => ({ ...m, read: true })) }));
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
+  }
   async function submitMessage(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!contactId || !text.trim()) return;
@@ -232,6 +256,11 @@ export function Messages() {
             <p className="mt-1 text-xs text-muted-foreground">Conversation individuelle</p>
           </div>
           <div className="flex-1 space-y-5 py-6">
+            {unread.length > 0 && (
+              <Button variant="outline" size="sm" onClick={readAll}>
+                Marquer comme lu ({unread.length})
+              </Button>
+            )}
             {(s.messages[contactId] ?? []).map((message) => (
               <div
                 key={message.id}

@@ -36,8 +36,16 @@ class Annonce
     #[ORM\Column(name: 'piece_jointe', type: 'string', length: 255, nullable: true)]
     private ?string $pieceJointe = null;
 
+    #[ORM\ManyToMany(targetEntity: Utilisateur::class)]
+    #[ORM\JoinTable(name: 'annonce_lecture')]
+    private \Doctrine\Common\Collections\Collection $lecteurs;
+
+    public function estLuePar(Utilisateur $u): bool { return $this->auteur === $u || $this->lecteurs->contains($u); }
+    public function marquerLue(Utilisateur $u): void { if (!$this->lecteurs->contains($u)) { $this->lecteurs->add($u); } }
+
     public function __construct()
     {
+        $this->lecteurs = new \Doctrine\Common\Collections\ArrayCollection();
         $this->id              = \Symfony\Component\Uid\Uuid::v4()->toRfc4122();
         $this->datePublication = new \DateTime();
     }
